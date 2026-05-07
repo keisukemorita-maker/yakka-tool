@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>抗がん剤 薬価計算ツール</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f5f5f4; color: #1a1a1a; min-height: 100vh; padding: 1.5rem 1rem; }
+  .container { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 20px; font-weight: 600; margin-bottom: 1.5rem; color: #111; }
+  .section { background: #fff; border: 1px solid #e5e5e3; border-radius: 12px; padding: 1rem 1.25rem; margin-bottom: 1rem; }
+  .section-title { font-size: 11px; font-weight: 600; color: #888; text-transform: uppercase; letter-spacing: .06em; margin-bottom: .75rem; }
+  .row { display: flex; align-items: center; gap: 12px; margin-bottom: .65rem; }
+  label { font-size: 14px; color: #555; min-width: 80px; }
+  input[type=number], select { flex: 1; height: 36px; border: 1px solid #d4d4d2; border-radius: 8px; padding: 0 10px; font-size: 14px; background: #fff; color: #111; outline: none; }
+  .unit { font-size: 13px; color: #888; }
+  .info-bar { background: #f5f5f4; border-radius: 8px; padding: .6rem 1rem; font-size: 13px; color: #666; display: flex; gap: 1.5rem; margin-top: .5rem; }
+  .info-bar strong { color: #111; font-weight: 600; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: .75rem; }
+  @media(max-width:520px){.grid2{grid-template-columns:1fr;}}
+  .drug-card { background: #f9f9f8; border: 1px solid #e8e8e6; border-radius: 8px; padding: .75rem 1rem; }
+  .drug-abbr { font-size: 15px; font-weight: 600; color: #111; }
+  .drug-name { font-size: 11px; color: #888; margin-bottom: 6px; }
+  .drug-detail { font-size: 12px; color: #666; line-height: 1.6; }
+  .drug-price { font-size: 16px; font-weight: 600; color: #185fa5; text-align: right; margin-top: 6px; border-top: 1px solid #e8e8e6; padding-top: 6px; }
+  .totals { border-top: 1px solid #e8e8e6; padding-top: .75rem; }
+  .total-row { display: flex; justify-content: space-between; align-items: baseline; padding: .4rem 0; }
+  .total-label { font-size: 14px; color: #666; }
+  .total-value { font-size: 16px; font-weight: 600; color: #111; }
+  .total-big { font-size: 22px; font-weight: 700; color: #111; }
+  .total-row.main { border-bottom: 1px solid #e8e8e6; padding-bottom: .6rem; margin-bottom: .2rem; }
+  .empty { text-align: center; padding: 2rem; color: #aaa; font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>抗がん剤 薬価計算ツール</h1>
+  <div class="section">
+    <div class="section-title">患者情報</div>
+    <div class="row"><label>体重</label><input type="number" id="weight" value="60" min="1" max="200" step="0.1"><span class="unit">kg</span></div>
+    <div class="row"><label>身長</label><input type="number" id="height" value="165" min="100" max="220" step="1"><span class="unit">cm</span></div>
+    <div class="row">
+      <label>性別</label>
+      <select id="gender"><option value="male">男性</option><option value="female">女性</option></select>
+    </div>
+    <div class="row"><label>年齢</label><input type="number" id="age" value="60" min="1" max="100"><span class="unit">歳</span></div>
+    <div class="info-bar">
+      <span>BSA: <strong id="bsa-out">—</strong> m²</span>
+      <span>eCCr: <strong id="eccr-out">—</strong> mL/min</span>
+    </div>
+  </div>
+  <div class="section">
+    <div class="section-title">レジメン選択</div>
+    <div class="row"><label>がん種</label><select id="cancer-select"></select></div>
+    <div class="row"><label>レジメン</label><select id="regimen-select"></select></div>
+  </div>
+  <div class="section">
+    <div class="section-title">薬価計算結果</div>
+    <div id="drug-cards"><div class="empty">レジメンを選択してください</div></div>
+    <div id="totals"></div>
+  </div>
+</div>
+
+<script>
+const DRUGS = {
+  "PTX": { name:"パクリタキセル注", unit:"mg", vials:[{size:30,price:1100},{size:100,price:3312},{size:150,price:4900},{size:300,price:9480}] },
+  "nab-PTX":{ name:"アブラキサン", unit:"mg", vials:[{size:100,price:48198}] },
+  "DTX": { name:"ドセタキセル注", unit:"mg", vials:[{size:20,price:2015},{size:80,price:7120}] },
+  "CBDCA": { name:"カルボプラチン注", unit:"mg", vials:[{size:150,price:3417},{size:450,price:9627},{size:600,price:12540}] },
+  "CDDP": { name:"シスプラチン注", unit:"mg", vials:[{size:10,price:548},{size:25,price:1235},{size:50,price:2305}] },
+  "GEM": { name:"ゲムシタビン注", unit:"mg", vials:[{size:200,price:3028},{size:1000,price:13900}] },
+  "PEM": { name:"ペメトレキセド注", unit:"mg", vials:[{size:100,price:16550},{size:500,price:76470}] },
+  "BEV_f": { name:"ベバシズマブ（先発）", unit:"mg", vials:[{size:100,price:28710},{size:400,price:107607}] },
+  "NIVO": { name:"ニボルマブ（オプジーボ）",unit:"mg", vials:[{size:20,price:27130},{size:100,price:131200},{size:120,price:157660},{size:240,price:311444}] },
+  "PEMBRO": { name:"ペムブロリズマブ（キイトルーダ）",unit:"mg",vials:[{size:100,price:264099}] },
+  "ATEZO": { name:"アテゾリズマブ（テセントリク）",unit:"mg",vials:[{size:1200,price:456060}] },
+  "DURVA": { name:"デュルバルマブ（イミフィンジ）",unit:"mg",vials:[{size:120,price:67871},{size:500,price:275693}] },
+  "IPI": { name:"イピリムマブ（ヤーボイ）",unit:"mg",vials:[{size:50,price:343688},{size:200,price:1373350}] },
+  "Cmab": { name:"セツキシマブ（アービタックス）",unit:"mg",vials:[{size:100,price:20968}] },
+  "ETP": { name:"エトポシド注", unit:"mg", vials:[{size:100,price:1462}] },
+  "5-FU": { name:"フルオロウラシル注", unit:"mg", vials:[{size:250,price:328},{size:1000,price:1196}] },
+  "L-OHP": { name:"オキサリプラチン注", unit:"mg", vials:[{size:50,price:12419},{size:100,price:21988}] },
+  "l-LV": { name:"レボホリナート注", unit:"mg", vials:[{size:25,price:982},{size:100,price:3536}] },
+  "IRI": { name:"イリノテカン注", unit:"mg", vials:[{size:40,price:1726},{size:100,price:3892}] },
+  "T-DXd": { name:"トラスツズマブデルクステカン",unit:"mg",vials:[{size:100,price:160543}] },
+  "Tmab_f": { name:"トラスツズマブ（先発）", unit:"mg", vials:[{size:60,price:22737},{size:150,price:52929}] },
+  "DXR": { name:"ドキソルビシン注", unit:"mg", vials:[{size:10,price:2250},{size:50,price:9918}] },
+  "VNR": { name:"ビノレルビン注", unit:"mg", vials:[{size:10,price:5324},{size:50,price:23600}] },
+  "AMR": { name:"アムルビシン注", unit:"mg", vials:[{size:20,price:4739},{size:50,price:11035}] },
+  "S-1": { name:"テガフール・ギメラシル（TS-1）",unit:"mg",vials:[{size:20,price:130.8},{size:25,price:197}] },
+};
+
+const REGIMENS = [
+  {cancer:"肺癌（非小細胞）",name:"PTX(200)+CBDCA(6) [q3w]",drugs:[{abbr:"PTX",dose:200,unit:"mg/m2",times:1},{abbr:"CBDCA",dose:6,unit:"AUC",times:1}]},
+  {cancer:"肺癌（非小細胞）",name:"GEM(1000)+CDDP(80) [q3w]",drugs:[{abbr:"GEM",dose:1000,unit:"mg/m2",times:2},{abbr:"CDDP",dose:80,unit:"mg/m2",times:1}]},
+  {cancer:"肺癌（非小細胞）",name:"PEM(500)+CBDCA(6) [q3w]",drugs:[{abbr:"PEM",dose:500,unit:"mg/m2",times:1},{abbr:"CBDCA",dose:6,unit:"AUC",times:1}]},
+  {cancer:"肺癌（非小細胞）",name:"PEM(500)+CBDCA(6)+PEMBRO(200) [q3w]",drugs:[{abbr:"PEM",dose:500,unit:"mg/m2",times:1},{abbr:"CBDCA",dose:6,unit:"AUC",times:1},{abbr:"PEMBRO",dose:200,unit:"mg/body",times:1}]},
+  {cancer:"肺癌（非小細胞）",name:"PTX(200)+CBDCA(6)+BEV(15) [q3w]",drugs:[{abbr:"PTX",dose:200,unit:"mg/m2",times:1},{abbr:"CBDCA",dose:6,unit:"AUC",times:1},{abbr:"BEV_f",dose:15,unit:"mg/kg",times:1}]},
+  {cancer:"肺癌（非小細胞）",name:"nab-PTX(100)+CBDCA(6) [q3w]",drugs:[{abbr:"nab-PTX",dose:100,unit:"mg/m2",times:3},{abbr:"CBDCA",dose:6,unit:"AUC",times:1}]},
+  {cancer:"肺癌（非小細胞）",name:"NIVO(240) [q2w]",drugs:[{abbr:"NIVO",dose:240,unit:"mg/body",times:1}]},
+  {cancer:"肺癌（非小細胞）",name:"NIVO(480) [q4w]",drugs:[{abbr:"NIVO",dose:480,unit:"mg/body",times:1}]},
+  {cancer:"肺癌（非小細胞）",name:"PEMBRO(200) [q3w]",drugs:[{abbr:"PEMBRO",dose:200,unit:"mg/body",times:1}]},
+  {cancer:"肺癌（小細胞）",name:"ETP(100)+CBDCA(5) [q3w]",drugs:[{abbr:"ETP",dose:100,unit:"mg/m2",times:3},{abbr:"CBDCA",dose:5,unit:"AUC",times:1}]},
+  {cancer:"肺癌（小細胞）",name:"ETP(100)+CDDP(80) [q3w]",drugs:[{abbr:"ETP",dose:100,unit:"mg/m2",times:3},{abbr:"CDDP",dose:80,unit:"mg/m2",times:1}]},
+  {cancer:"頭頚部癌",name:"PTX(80)x3 [q4w]",drugs:[{abbr:"PTX",dose:80,unit:"mg/m2",times:3}]},
+  {cancer:"頭頚部癌",name:"PTX(200)+CBDCA(6) [q3w]",drugs:[{abbr:"PTX",dose:200,unit:"mg/m2",times:1},{abbr:"CBDCA",dose:6,unit:"AUC",times:1}]},
+  {cancer:"頭頚部癌",name:"DTX(60) [q3w]",drugs:[{abbr:"DTX",dose:60,unit:"mg/m2",times:1}]},
+  {cancer:"頭頚部癌",name:"NIVO(240) [q2w]",drugs:[{abbr:"NIVO",dose:240,unit:"mg/body",times:1}]},
+  {cancer:"頭頚部癌",name:"PEMBRO(200) [q3w]",drugs:[{abbr:"PEMBRO",dose:200,unit:"mg/body",times:1}]},
+  {cancer:"食道癌",name:"mFOLFOX6 [q2w]",drugs:[{abbr:"L-OHP",dose:85,unit:"mg/m2",times:1},{abbr:"l-LV",dose:200,unit:"mg/m2",times:1},{abbr:"5-FU",dose:400,unit:"mg/m2",times:1},{abbr:"5-FU",dose:2400,unit:"mg/m2",times:1}]},
+  {cancer:"食道癌",name:"DTX(70) [q3w]",drugs:[{abbr:"DTX",dose:70,unit:"mg/m2",times:1}]},
+  {cancer:"食道癌",name:"NIVO(240) [q2w]",drugs:[{abbr:"NIVO",dose:240,unit:"mg/body",times:1}]},
+  {cancer:"食道癌",name:"mFOLFOX+NIVO(240) [q2w]",drugs:[{abbr:"NIVO",dose:240,unit:"mg/body",times:1},{abbr:"L-OHP",dose:85,unit:"mg/m2",times:1},{abbr:"l-LV",dose:200,unit:"mg/m2",times:1},{abbr:"5-FU",dose:400,unit:"mg/m2",times:1},{abbr:"5-FU",dose:2400,unit:"mg/m2",times:1}]},
+  {cancer:"大腸癌",name:"mFOLFOX6 [q2w]",drugs:[{abbr:"L-OHP",dose:85,unit:"mg/m2",times:1},{abbr:"l-LV",dose:200,unit:"mg/m2",times:1},{abbr:"5-FU",dose:400,unit:"mg/m2",times:1},{abbr:"5-FU",dose:2400,unit:"mg/m2",times:1}]},
+  {cancer:"乳癌",name:"T-DXd(5.4) [q3w]",drugs:[{abbr:"T-DXd",dose:5.4,unit:"mg/kg",times:1}]},
+  {cancer:"乳癌",name:"PTX(80) [q1w]",drugs:[{abbr:"PTX",dose:80,unit:"mg/m2",times:1}]},
+  {cancer:"脳腫瘍",name:"BEV(10) [q2w]",drugs:[{abbr:"BEV_f",dose:10,unit:"mg/kg",times:1}]},
+];
+
+function calcBSA(w, h) { return Math.pow(w, 0.444) * Math.pow(h, 0.663) * 0.008883; }
+function calcECCR(age, w, scr, gender) { const b = (140 - age) * w / (72 * scr); return gender === "female" ? b * 0.85 : b; }
+
+function calcDrugMg(drug, bsa, weight, eccr) {
+  const u = drug.unit;
+  if (u === "mg/m2" || u.startsWith("mg/m2")) return drug.dose * bsa * drug.times;
+  if (u === "mg/kg") return drug.dose * weight * drug.times;
+  if (u === "mg/body") return drug.dose * drug.times;
+  if (u === "AUC") return drug.dose * (eccr + 25) * drug.times;
+  return 0;
+}
+
+function calcVialCost(abbr, totalMg) {
+  const d = DRUGS[abbr];
+  if (!d) return { cost: 0, detail: "不明" };
+  const vials = [...d.vials].sort((a, b) => b.size - a.size);
+  let remaining = totalMg, cost = 0, used = [];
+  for (let v of vials) {
+    let n = Math.floor(remaining / v.size);
+    if (n > 0) { remaining -= n * v.size; cost += n * v.price; used.push(`${v.size}${d.unit}×${n}`); }
+  }
+  if (remaining > 0.001) { cost += vials[vials.length - 1].price; used.push(`${vials[vials.length-1].size}${d.unit}×1(端数)`); }
+  return { cost, detail: used.join(" + ") || "—" };
+}
+
+function update() {
+  const w = parseFloat(document.getElementById("weight").value) || 60;
+  const h = parseFloat(document.getElementById("height").value) || 165;
+  const age = parseFloat(document.getElementById("age").value) || 60;
+  const gender = document.getElementById("gender").value;
+  const bsa = calcBSA(w, h);
+  const eccr = calcECCR(age, w, 0.8, gender);
+  document.getElementById("bsa-out").textContent = bsa.toFixed(2);
+  document.getElementById("eccr-out").textContent = Math.round(eccr);
+
+  const ri = parseInt(document.getElementById("regimen-select").value);
+  const reg = REGIMENS[ri];
+  if (!reg) return;
+
+  let drugMap = {};
+  for (let d of reg.drugs) {
+    const mg = calcDrugMg(d, bsa, w, eccr);
+    if (!drugMap[d.abbr]) drugMap[d.abbr] = { abbr: d.abbr, totalMg: 0 };
+    drugMap[d.abbr].totalMg += mg;
+  }
+
+  let html = '<div class="grid2">', total = 0;
+  for (let di of Object.values(drugMap)) {
+    const { cost, detail } = calcVialCost(di.abbr, di.totalMg);
+    total += cost;
+    const dname = (DRUGS[di.abbr] || {}).name || di.abbr;
+    html += `<div class="drug-card">
+      <div class="drug-abbr">${di.abbr}</div>
+      <div class="drug-name">${dname}</div>
+      <div class="drug-detail">投与量: ${Math.round(di.totalMg)} mg</div>
+      <div class="drug-detail">${detail}</div>
+      <div class="drug-price">${cost.toLocaleString()} 円</div>
+    </div>`;
+  }
+  html += "</div>";
+  document.getElementById("drug-cards").innerHTML = html;
+  document.getElementById("totals").innerHTML = `
+    <div class="totals">
+      <div class="total-row main"><span class="total-label">合計薬価（10割）</span><span class="total-big">${total.toLocaleString()} 円</span></div>
+      <div class="total-row"><span class="total-label">3割負担</span><span class="total-value">${Math.round(total * 0.3).toLocaleString()} 円</span></div>
+    </div>`;
+}
+
+function buildSelects() {
+  const cancers = [...new Set(REGIMENS.map(r => r.cancer))];
+  const cs = document.getElementById("cancer-select");
+  cs.innerHTML = cancers.map((c, i) => `<option value="${i}">${c}</option>`).join("");
+  function filterRegimens() {
+    const cname = cancers[parseInt(cs.value)];
+    const rs = document.getElementById("regimen-select");
+    rs.innerHTML = REGIMENS.map((r, i) => r.cancer === cname ? `<option value="${i}">${r.name}</option>` : "").filter(Boolean).join("");
+    update();
+  }
+  cs.addEventListener("change", filterRegimens);
+  document.getElementById("regimen-select").addEventListener("change", update);
+  ["weight", "height", "age", "gender"].forEach(id => document.getElementById(id).addEventListener("input", update));
+  filterRegimens();
+}
+buildSelects();
+</script>
+</body>
+</html>
